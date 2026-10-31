@@ -17,9 +17,8 @@ This module only touches inline ``style`` attributes — it does not touch
 from __future__ import annotations
 
 import re
-from typing import Iterable
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup
 
 # --- allowed font families (公众号 editor subset) -------------------------
 
@@ -45,7 +44,6 @@ ALLOWED_FONTS: frozenset[str] = frozenset(
         "Inter", "system-ui", "ui-sans-serif", "ui-serif", "ui-monospace",
         # monospace
         "Menlo", "Monaco", "Consolas", "Courier New", "Courier",
-        "monospace",
     }
 )
 

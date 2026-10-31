@@ -4,6 +4,38 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] — 2026-10-31
+
+### Fixed
+
+- **Re-record the public demo record's product version** (`docs/demo-results.json`).
+  The record's `version` field sat stale at `0.5.0` through the v0.6.0 and v0.7.0
+  releases — while every other surface reported the shipped version — because no
+  version guard covered it. The record is public (linked from both READMEs as the
+  "Demo record" and consumed by the landing site as `meta.demo_source`), so the
+  site presented a record claiming the product was two minors behind. Re-recorded
+  against this release: `version` bumped, recorded input hashes refreshed after
+  the lint cleanup reordered `examples/presentation_inspect.py`, and both recorded
+  step outputs verified byte-identical to a fresh run at a fixed wide console.
+
+### Maintenance
+
+- **Extended the version-lockstep regression guard** (`tests/test_version.py`) to
+  the surfaces it was blind to: `docs/demo-results.json` `version`,
+  `web/site.json` `meta.content_version`, the `web/site.json` `footer.tag`
+  version prefix, and the backticked `vX.Y.Z` token in both READMEs. The guard's
+  docstring claimed `web/site.json` carried no `content_version` field — true
+  when it was written (v0.6.0), false since the v0.7.0 site refresh added it;
+  the demo-record drift shipped through two releases through exactly that blind
+  spot. A release that bumps the guarded ring but forgets a public surface now
+  fails CI instead of shipping the drift.
+- **`ruff check .` is clean** under the repo's own configured rules
+  (`[tool.ruff]` in `pyproject.toml`): 20 findings fixed on the v0.7.0 tag —
+  duplicate `"monospace"` literal in `ALLOWED_FONTS` (`gzhseam/fonts.py`), unused
+  imports, unsorted import blocks, and typing modernizations
+  (`Optional` → `X | None`, quoted-annotation removal, `typing` →
+  `collections.abc`). All behavior-preserving; the full suite is unchanged.
+
 ## [0.7.0] — 2026-09-21
 
 ### Fixed

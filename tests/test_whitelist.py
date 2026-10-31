@@ -17,8 +17,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import pytest
-
 # allow running tests from inside the build dir without installing the package
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

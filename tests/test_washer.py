@@ -24,10 +24,9 @@ from click.testing import CliRunner
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from gzhseam import fonts, whitelist  # noqa: E402
 from gzhseam import cli as cli_mod  # noqa: E402
-from gzhseam.washer import wash, GzhCtx, GzhArtifact  # noqa: E402
-
+from gzhseam import fonts, whitelist  # noqa: E402
+from gzhseam.washer import GzhArtifact, GzhCtx, wash  # noqa: E402
 
 # --- font stage ------------------------------------------------------------
 

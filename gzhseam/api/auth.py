@@ -12,11 +12,8 @@ at the implementation notes. m1 does not touch the network.
 
 from __future__ import annotations
 
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
-
 
 # Default token cache location — matches the ``init`` command's credential dir.
 DEFAULT_CACHE_DIR: Path = Path.home() / ".gzhseam"
@@ -41,7 +38,7 @@ class TokenCache:
     def cache_file(self) -> Path:
         return self.cache_dir / "access_token.json"
 
-    def get(self) -> Optional[str]:
+    def get(self) -> str | None:
         """Return a fresh cached token or ``None`` if expired/missing.
 
         m2 stub — returns ``None``. The m2 implementation reads

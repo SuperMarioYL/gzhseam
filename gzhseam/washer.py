@@ -17,11 +17,10 @@ until the 公众号 API client ships.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Iterable, Mapping
 
-from . import whitelist, fonts
-
+from . import fonts, whitelist
 
 # --- the primitive ----------------------------------------------------------
 

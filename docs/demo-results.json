@@ -1,5 +1,5 @@
 {
-  "version": "0.5.0",
+  "version": "0.8.0",
   "scope": "Offline HTML allowlist/font transformation, idempotence readback and a per-call whitelist override. No image upload, WeChat login or editor acceptance test.",
   "inputs": [
     {
@@ -8,7 +8,7 @@
     },
     {
       "path": "examples/presentation_inspect.py",
-      "sha256": "7439cd665fe6b316bed93216a576d62c850d4572db18389e3f495cb6ad87829d"
+      "sha256": "bdd0bb1bfb3cd2c5b19ba51381289478717b01ade6c12555803cf4c26e115945"
     }
   ],
   "steps": [

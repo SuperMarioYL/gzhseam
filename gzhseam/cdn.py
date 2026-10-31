@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from .washer import GzhCtx
 
 
-def replace(html: str, ctx: "GzhCtx | None" = None) -> tuple[str, list[dict], list[str]]:
+def replace(html: str, ctx: GzhCtx | None = None) -> tuple[str, list[dict], list[str]]:
     """m2 stub — replace external ``<img src>`` with 公众号 CDN URLs.
 
     Raises :class:`NotImplementedError` at m1. Callers should set

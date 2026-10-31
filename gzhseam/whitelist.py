@@ -17,9 +17,9 @@ before relying on it for production (see ``mvp_plan.md`` §5 m2 kill-gate).
 
 from __future__ import annotations
 
-from typing import Iterable, Mapping
+from collections.abc import Mapping
 
-from bs4 import BeautifulSoup, Tag, NavigableString, Comment
+from bs4 import BeautifulSoup, Comment, Tag
 
 # --- tag whitelist ----------------------------------------------------------
 

@@ -29,7 +29,8 @@ import click
 from rich.console import Console
 
 from . import __version__
-from .washer import wash as _wash_pipeline, GzhCtx
+from .washer import GzhCtx
+from .washer import wash as _wash_pipeline
 
 console = Console()
 

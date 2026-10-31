@@ -6,14 +6,20 @@ Pins the single-source-of-truth invariant: the ``VERSION`` file, the package
 (e.g. a release that bumps ``pyproject.toml`` but forgets ``VERSION``) is the
 canonical silent-release defect this guard catches going forward.
 
-``web/site.json`` carries no ``content_version`` field (its keys are
-schema/name/github/host/lang/accent/hero/advantages/scene/cta/footer; the Pages
-workflow rebuilds on any ``web/**`` push, not on a version field), so it is not
-part of the lockstep — there is no site-side version number to drift.
+``web/site.json`` carries ``meta.content_version`` and a ``footer.tag`` that
+leads with the bare version (both introduced by the v0.7.0 site refresh), the
+``README.md`` / ``README.en.md`` hero lines carry ``vX.Y.Z``, and
+``docs/demo-results.json`` — the README-linked "Demo record" and the site's
+``meta.demo_source`` — carries its own ``version`` field. Those surfaces are
+the second lockstep ring below (``test_version_lockstep_public_surfaces``):
+docs/demo-results.json sat stale at 0.5.0 through the v0.6.0 and v0.7.0
+releases because no guarded surface covered it, so a release that bumps the
+first ring but forgets the second must fail here too.
 """
 
 from __future__ import annotations
 
+import json
 import sys
 import tomllib
 from pathlib import Path
@@ -53,3 +59,46 @@ def test_version_lockstep():
     }
     distinct = set(surfaces.values())
     assert len(distinct) == 1, f"version surfaces drifted: {surfaces}"
+
+
+def test_version_lockstep_public_surfaces():
+    """The public version surfaces agree with the VERSION file.
+
+    docs/demo-results.json sat stale at 0.5.0 through the v0.6.0 and v0.7.0
+    releases (both shipped with the first lockstep ring green) because no test
+    covered it — it is the README-linked "Demo record" and the site's
+    ``meta.demo_source``, so the drift was public. web/site.json gained
+    ``meta.content_version`` + a version-leading ``footer.tag`` in the v0.7.0
+    site refresh; both READMEs carry the version as ``vX.Y.Z``.
+    """
+    version = _read_version_file()
+    v_prefixed = f"v{version}"
+
+    demo_record = json.loads(
+        (ROOT / "docs" / "demo-results.json").read_text(encoding="utf-8")
+    )
+    site = json.loads(
+        (ROOT / "web" / "site.json").read_text(encoding="utf-8")
+    )
+    surfaces = {
+        "docs/demo-results.json version": demo_record["version"],
+        "web/site.json meta.content_version": site["meta"]["content_version"],
+    }
+    for name, value in surfaces.items():
+        assert value == version, (
+            f"{name} is {value!r} but VERSION is {version!r} — bump it in the "
+            f"release commit so the public record cannot lag the release"
+        )
+
+    footer_tag = site["footer"]["tag"]
+    assert footer_tag.startswith(f"{version} "), (
+        f"web/site.json footer.tag {footer_tag!r} does not lead with "
+        f"{version!r}"
+    )
+
+    for readme in ("README.md", "README.en.md"):
+        text = (ROOT / readme).read_text(encoding="utf-8")
+        assert f"`{v_prefixed}`" in text, (
+            f"{readme} no longer carries the backticked `{v_prefixed}` "
+            f"version token"
+        )
