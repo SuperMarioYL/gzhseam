@@ -1,5 +1,5 @@
 {
-  "version": "0.8.0",
+  "version": "0.9.0",
   "scope": "Offline HTML allowlist/font transformation, idempotence readback and a per-call whitelist override. No image upload, WeChat login or editor acceptance test.",
   "inputs": [
     {

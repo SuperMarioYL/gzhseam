@@ -9,7 +9,7 @@
 
 **Transform HTML with explicit tag, attribute and font rules, producing an editable article fragment with diagnostics.**
 
-`v0.8.0` · `Python 3.12+` · [MIT](LICENSE)
+`v0.9.0` · `Python 3.12+` · [MIT](LICENSE)
 
 [Website](https://gzhseam.lei6393.com) · [Demo record](docs/demo-results.json)
 

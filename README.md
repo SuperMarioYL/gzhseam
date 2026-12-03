@@ -9,7 +9,7 @@
 
 **按明确的标签、属性和字体规则转换 HTML，输出可继续编辑的文章片段与诊断信息。**
 
-`v0.8.0` · `Python 3.12+` · [MIT](LICENSE)
+`v0.9.0` · `Python 3.12+` · [MIT](LICENSE)
 
 [Website](https://gzhseam.lei6393.com) · [Demo record](docs/demo-results.json)
 

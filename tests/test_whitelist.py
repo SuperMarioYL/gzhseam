@@ -234,3 +234,131 @@ def test_sample_deck_fixture_washes_clean():
     assert "onclick" not in out
     assert "<!--" not in out
     assert v  # at least one violation reported (we expect several)
+
+
+# --- v0.9.0 regressions ------------------------------------------------------
+
+
+def test_style_property_whitelist_strips_disallowed_props():
+    """v0.9.0 ``fix-style-property-whitelist-never-enforced``.
+
+    ``ALLOWED_STYLE_PROPS`` was declared, exported and referenced from two
+    `fonts.normalize_style` docstrings, but ``_filter_attrs`` copied every
+    ``style`` value verbatim — so ``position:fixed``/``top``/``left`` shipped
+    as a "clean" wash (zero violations, exit 0) and the editor stripped them
+    on paste. Pre-fix: the whole style survived and ``v == []``.
+    """
+    out, v = whitelist.filter_html(
+        '<p style="position:fixed;top:0;left:0;color:red">x</p>'
+    )
+    assert "position" not in out
+    assert "top" not in out
+    assert "left" not in out
+    assert "color:red" in out
+    assert any(
+        "stripped style props" in s and "position" in s for s in v
+    ), v
+    # idempotent: the already-filtered output reports nothing new
+    out2, v2 = whitelist.filter_html(out)
+    assert out2 == out
+    assert v2 == []
+
+
+def test_style_property_whitelist_keeps_quoted_semicolon_values():
+    """The property splitter is quote/paren-aware: a ``;`` inside a quoted
+    value or ``url(...)`` is not a declaration boundary, so a ``data:`` URI
+    survives a co-occurring strip; custom properties stay (a kept
+    ``var(--x)`` consumer would break if its definition were dropped)."""
+    src = (
+        "<p style='background: url(\"data:image/png;base64,iVBOR=;x\") "
+        "no-repeat; color: red; overflow: hidden'>q</p>"
+    )
+    out, v = whitelist.filter_html(src)
+    assert 'url("data:image/png;base64,iVBOR=;x") no-repeat' in out
+    assert "color: red" in out
+    assert "overflow" not in out  # outside the subset, reported (fails pre-v0.9.0)
+    assert any("overflow" in s and "stripped style props" in s for s in v), v
+
+    src = '<p style="--brand: red; color: var(--brand)">v</p>'
+    out, v = whitelist.filter_html(src)
+    assert "--brand: red" in out
+    assert "color: var(--brand)" in out
+    assert v == []
+
+
+def test_style_property_whitelist_drops_emptied_style_attr():
+    """A style whose every declaration is outside the subset is removed
+    entirely rather than emitted as ``style=""``."""
+    out, v = whitelist.filter_html('<p style="position:fixed;top:0">z</p>')
+    assert "style" not in out
+    assert out == "<p>z</p>"
+    assert any("stripped style props" in s for s in v)
+
+
+def test_allowed_tags_override_can_relax_a_drop_tag():
+    """v0.9.0 ``fix-allowed-tags-override-cannot-relax-drop-tags``.
+
+    ``_drop_disallowed_tags`` checked ``DROP_TAGS`` before ``allowed_tags``, so
+    an override that re-admitted a DROP_TAGS member was silently ignored: the
+    tag was still dropped (contents and all) and reported as
+    "platform-incompatible" — a flag accepted and then doing nothing. Pre-fix:
+    ``('<video src="x">keep me</video>', {'video'}-relaxed)`` returned ``''``.
+    """
+    relaxed = whitelist.ALLOWED_TAGS | frozenset({"video"})
+    out, v = whitelist.filter_html(
+        '<video src="x">keep me</video>', allowed_tags=relaxed
+    )
+    assert "<video" in out
+    assert "keep me" in out
+    assert not any("dropped <video>" in s for s in v)
+
+    # the default policy still drops it with its contents
+    out_default, v_default = whitelist.filter_html('<video src="x">keep me</video>')
+    assert out_default == ""
+    assert any("dropped <video>" in s for s in v_default)
+
+
+def test_allowed_tags_override_still_unwraps_non_drop_tags():
+    """Relaxing the whitelist must not turn ordinary unknown tags into drops:
+    they are still unwrapped and their text survives."""
+    relaxed = whitelist.ALLOWED_TAGS | frozenset({"video"})
+    out, v = whitelist.filter_html("<marquee>hi</marquee>", allowed_tags=relaxed)
+    assert "<marquee" not in out
+    assert "hi" in out
+    assert any("unwrapped <marquee>" in s for s in v)
+
+
+def test_script_url_href_is_stripped():
+    """v0.9.0 ``fix-script-url-in-href-survives-wash``.
+
+    The attribute whitelist was name-only, so an allowed ``href`` carrying an
+    executable-scheme URL shipped with zero violations while ``on*`` handlers
+    (the same XSS smell) were stripped. Character references are already
+    decoded by the parser, and scheme resolution ignores whitespace/control
+    characters, so all four forms must be caught. Pre-fix: every case kept the
+    href and reported ``[]``.
+    """
+    cases = [
+        '<a href="javascript:alert(1)">x</a>',
+        '<a href="java&#115;cript:alert(1)">x</a>',
+        '<a href="  JavaScript:alert(1)">x</a>',
+        '<a href="vbscript:msgbox(1)">x</a>',
+    ]
+    for src in cases:
+        out, v = whitelist.filter_html(src)
+        assert "javascript" not in out.lower(), (src, out)
+        assert "vbscript" not in out.lower(), (src, out)
+        assert ">x</a>" in out, (src, out)  # the visible link text survives
+        assert any("stripped attrs" in s and "href" in s for s in v), (src, v)
+
+
+def test_script_url_guard_keeps_legitimate_urls():
+    """The URL guard is value-level only for the two script schemes: normal
+    links and inline ``data:image`` URIs are untouched."""
+    out, v = whitelist.filter_html('<a href="https://example.invalid/x">ok</a>')
+    assert 'href="https://example.invalid/x"' in out
+    assert v == []
+
+    out, v = whitelist.filter_html('<img src="data:image/png;base64,iVBOR=">')
+    assert 'src="data:image/png;base64,iVBOR="' in out
+    assert v == []

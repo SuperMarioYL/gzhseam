@@ -23,9 +23,11 @@ from bs4 import BeautifulSoup, Comment, Tag
 
 # --- tag whitelist ----------------------------------------------------------
 
-#: Tags the 公众号 editor accepts in article body. Anything else is either
-#: unwrapped (contents lifted into the parent) or dropped (contents discarded)
-#: — see :data:`DROP_TAGS` for the drop-list.
+#: Tags the 公众号 editor accepts in article body. Membership decides survival:
+#: anything else is either unwrapped (contents lifted into the parent) or
+#: dropped (contents discarded) — :data:`DROP_TAGS` decides which, it does not
+#: override membership. An ``allowed_tags`` override that re-admits a
+#: :data:`DROP_TAGS` member therefore keeps that tag.
 ALLOWED_TAGS: frozenset[str] = frozenset(
     {
         # structure
@@ -52,15 +54,18 @@ ALLOWED_TAGS: frozenset[str] = frozenset(
     }
 )
 
-#: Tags whose *contents* are also discarded (not lifted into parent). These are
-#: either actively dangerous (``script``), platform-incompatible
+#: Tags whose *contents* are also discarded (not lifted into parent) when they
+#: are not in :data:`ALLOWED_TAGS`. They are either actively dangerous
+#: (``script``), platform-incompatible
 #: (``canvas``, ``iframe``, ``video``, ``audio``, ``object``, ``embed``), or
 #: meta/structural noise from a coding-agent's HTML scaffold
 #: (``style``, ``link``, ``meta``, ``base``, ``title``). Note: ``html``,
-#: ``body``, ``head`` are intentionally NOT in this set — they fall through to
-#: the "non-allowlisted" branch below and are *unwrapped* (contents lifted into
-#: the parent), so the article body they wrap survives the wash. Decomposing
-#: them would kill their children, breaking the edit-loop contract.
+#: ``body``, ``head`` are intentionally NOT in this set — they are parser
+#: scaffolding and are skipped silently (see :data:`PARSER_SCAFFOLD_TAGS`).
+#:
+#: This set only decides *how* a non-allowed tag is removed; an explicit
+#: ``allowed_tags`` override that re-admits one of these tags keeps it (the
+#: caller owns the policy — see :func:`filter_html`).
 DROP_TAGS: frozenset[str] = frozenset(
     {
         "script", "style", "noscript", "template",
@@ -100,13 +105,20 @@ ALLOWED_ATTRS: Mapping[str, frozenset[str]] = {
 #: CSS properties allowed inside inline ``style``. The 公众号 editor allows a
 #: rich inline-style subset (it is how 秀米/135 style content) — we keep a
 #: generous allow-list and normalize ``font-family`` separately in
-#: :mod:`gzhseam.fonts`.
+#: :mod:`gzhseam.fonts`. Declarations whose property is outside this set are
+#: stripped and reported by :func:`_filter_attrs` (v0.9.0 — before that the set
+#: was declared and documented but never enforced, so layout-breaking CSS such
+#: as ``position:fixed`` shipped as a "clean" wash).
 ALLOWED_STYLE_PROPS: frozenset[str] = frozenset(
     {
         "color", "background-color", "background",
         "font-size", "font-weight", "font-style", "font-family",
         "line-height", "letter-spacing", "text-indent",
         "text-align", "text-decoration", "text-transform",
+        # inert on non-pseudo elements (``content`` only applies to ::before /
+        # ::after, which inline style cannot target), so keeping it cannot
+        # change paste layout and dropping it would destroy author data.
+        "content",
         "margin", "margin-top", "margin-bottom", "margin-left", "margin-right",
         "padding", "padding-top", "padding-bottom", "padding-left", "padding-right",
         "border", "border-top", "border-bottom", "border-left", "border-right",
@@ -119,6 +131,16 @@ ALLOWED_STYLE_PROPS: frozenset[str] = frozenset(
         "box-shadow",
     }
 )
+
+#: Attributes whose *value* is validated, not just their name. ``on*`` handlers
+#: are stripped as an XSS smell (see :func:`_attr_allowed`); an allowed
+#: ``href``/``src`` carrying an executable-scheme URL is the same smell and was
+#: previously shipped with zero violations.
+URL_ATTRS: frozenset[str] = frozenset({"href", "src"})
+
+#: URL schemes that execute script. ``data:`` is deliberately absent: inline
+#: ``data:image`` URIs on ``<img src>`` are a normal deck pattern.
+SCRIPT_URL_SCHEMES: frozenset[str] = frozenset({"javascript", "vbscript"})
 
 
 # ---------------------------------------------------------------------------
@@ -143,21 +165,137 @@ def _attr_allowed(
     return name in allowed
 
 
+def _has_script_scheme(value: str) -> bool:
+    """Whether ``value`` is a URL in an executable scheme.
+
+    v0.9.0 ``fix-script-url-in-href-survives-wash``: the attribute whitelist was
+    name-only, so ``href="javascript:alert(1)"`` passed a wash with zero
+    violations while ``on*`` handlers (the same XSS smell) were stripped. The
+    URL is normalized the way a browser resolves it — the HTML parser has
+    already decoded character references (``java&#115;cript:``), and ASCII
+    whitespace/control characters between the scheme and the colon are ignored.
+    """
+    compact = "".join(
+        ch
+        for ch in value
+        if not (ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F)
+    ).lower()
+    scheme, sep, _ = compact.partition(":")
+    return bool(sep) and scheme in SCRIPT_URL_SCHEMES
+
+
+def _split_css_declarations(style: str) -> list[str]:
+    """Split an inline style value on top-level ``;`` only.
+
+    A quote- and paren-aware single pass, so a ``;`` inside a quoted value
+    (``content: "a; b"``) or inside ``url(...)`` (a ``data:`` URI) is not a
+    declaration boundary. Backslash escapes inside quotes are honored and only
+    the quote character that opened a string closes it.
+    """
+    parts: list[str] = []
+    buf: list[str] = []
+    quote: str | None = None
+    depth = 0
+    i = 0
+    n = len(style)
+    while i < n:
+        ch = style[i]
+        if quote is not None:
+            buf.append(ch)
+            if ch == "\\" and i + 1 < n:
+                buf.append(style[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch == "'" or ch == '"':
+            quote = ch
+            buf.append(ch)
+        elif ch == "(":
+            depth += 1
+            buf.append(ch)
+        elif ch == ")":
+            depth = max(depth - 1, 0)
+            buf.append(ch)
+        elif ch == ";" and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    parts.append("".join(buf))
+    return parts
+
+
+def _filter_style(style: str) -> tuple[str, list[str]]:
+    """Keep only declarations whose property is in :data:`ALLOWED_STYLE_PROPS`.
+
+    Returns ``(new_style, dropped_props)``. Kept declarations are copied
+    verbatim (property spacing, ``!important`` and quoting untouched) and the
+    original ``;`` separators are reproduced, so an all-allowed style comes
+    back unchanged apart from outer whitespace. CSS custom properties
+    (``--name``) are kept: they are inert unless referenced, and dropping a
+    definition while keeping a ``var(--name)`` consumer would break the kept
+    declaration.
+    """
+    kept: list[str] = []
+    dropped: list[str] = []
+    parts = _split_css_declarations(style)
+    for decl in parts:
+        if not decl.strip():
+            continue
+        prop, sep, _ = decl.partition(":")
+        prop = prop.strip().lower()
+        if not sep or (not prop.startswith("--") and prop not in ALLOWED_STYLE_PROPS):
+            dropped.append(prop or decl.strip())
+            continue
+        kept.append(decl)
+    new_style = ";".join(kept).strip()
+    if new_style and not parts[-1].strip():
+        new_style += ";"  # preserve a trailing separator (unchanged bytes)
+    return new_style, dropped
+
+
 def _filter_attrs(
     tag: Tag,
     allowed_attrs: Mapping[str, frozenset[str]] = ALLOWED_ATTRS,
-) -> dict[str, str]:
-    """Return the dict of attributes on ``tag`` that survive the whitelist.
+) -> tuple[dict[str, str], list[str]]:
+    """Return the attributes on ``tag`` that survive the whitelist, plus reports.
 
-    Style values are passed through untouched here; font normalization happens
-    in :mod:`gzhseam.fonts` as a separate pipeline stage so the two concerns
-    stay separable and independently testable.
+    Three filters apply, in this order: the attribute-name whitelist
+    (:func:`_attr_allowed`, which already strips every ``on*``), a value-level
+    script-scheme guard for :data:`URL_ATTRS` (:func:`_has_script_scheme`), and
+    the inline-style property subset (:func:`_filter_style`). A ``style``
+    attribute whose declarations are all outside the subset is removed
+    entirely rather than emitted as ``style=""``.
+
+    Font normalization happens later in :mod:`gzhseam.fonts` as a separate
+    pipeline stage so the two concerns stay independently testable.
     """
-    out: dict[str, str] = {}
+    kept: dict[str, str] = {}
+    violations: list[str] = []
+    dropped: list[str] = []
     for name, value in tag.attrs.items():
-        if _attr_allowed(tag.name, name, allowed_attrs):
-            out[name] = value
-    return out
+        if not _attr_allowed(tag.name, name, allowed_attrs):
+            dropped.append(name)
+            continue
+        if name in URL_ATTRS and isinstance(value, str) and _has_script_scheme(value):
+            dropped.append(name)
+            continue
+        if name == "style" and isinstance(value, str):
+            new_style, dropped_props = _filter_style(value)
+            if dropped_props:
+                violations.append(
+                    f"<{tag.name}>: stripped style props {sorted(set(dropped_props))}"
+                )
+            if not new_style:
+                continue  # every declaration was outside the subset
+            kept[name] = new_style
+            continue
+        kept[name] = value
+    if dropped:
+        violations.append(f"<{tag.name}>: stripped attrs {sorted(dropped)}")
+    return kept, violations
 
 
 #: Tags BeautifulSoup's lxml parser synthesizes around any fragment
@@ -202,13 +340,18 @@ def _drop_disallowed_tags(
         if name in PARSER_SCAFFOLD_TAGS:
             # parser scaffolding — leave in tree, serializer drops it.
             continue
-        if name in DROP_TAGS:
-            violations.append(f"dropped <{name}> (platform-incompatible)")
-            tag.decompose()
-            continue
+        # v0.9.0 ``fix-allowed-tags-override-cannot-relax-drop-tags``: the
+        # whitelist decides survival; DROP_TAGS only decides *how* a
+        # disallowed tag is removed. Checking DROP_TAGS first made every
+        # ``allowed_tags`` override that re-admitted one of its members a
+        # no-op (the tag was still dropped as "platform-incompatible").
         if name not in allowed_tags:
-            violations.append(f"unwrapped <{name}> (not in whitelist)")
-            tag.unwrap()
+            if name in DROP_TAGS:
+                violations.append(f"dropped <{name}> (platform-incompatible)")
+                tag.decompose()
+            else:
+                violations.append(f"unwrapped <{name}> (not in whitelist)")
+                tag.unwrap()
             continue
     return violations
 
@@ -223,12 +366,8 @@ def _drop_disallowed_attrs(
     for tag in soup.find_all(True):
         if tag.name not in allowed_tags:
             continue  # already unwrapped/dropped
-        kept: dict[str, str] = _filter_attrs(tag, allowed_attrs)
-        dropped = [k for k in tag.attrs if k not in kept]
-        if dropped:
-            violations.append(
-                f"<{tag.name}>: stripped attrs {sorted(dropped)}"
-            )
+        kept, v = _filter_attrs(tag, allowed_attrs)
+        violations.extend(v)
         tag.attrs = kept
     return violations
 
@@ -276,7 +415,12 @@ def filter_html(
     ``filter_html(html)`` call is unchanged. Pass them to apply a per-call
     policy (e.g. a stricter enterprise no-``<a>`` allowlist, or a relaxed one
     once the platform rules loosen) — the overrides *replace* the defaults,
-    they are not merged with them.
+    they are not merged with them. ``allowed_tags`` is authoritative: a member
+    of :data:`DROP_TAGS` that it re-admits survives (v0.9.0).
+
+    ``style`` attribute values are filtered against
+    :data:`ALLOWED_STYLE_PROPS` (v0.9.0) and ``href``/``src`` values against
+    :data:`SCRIPT_URL_SCHEMES`; both are reported like any other strip.
 
     Returns ``(washed_html, violations)``. Idempotent: running twice produces
     the same output and zero new violations on the second pass.

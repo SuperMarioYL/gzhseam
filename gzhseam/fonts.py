@@ -87,6 +87,28 @@ _FONT_FAMILY_RE = re.compile(
     r"((?:^|;)\s*)(font-family\s*:\s*)([^;]+)", re.IGNORECASE
 )
 
+#: Matches a trailing ``!important`` on a declaration value, with the
+#: whitespace that separated it from the value. v0.9.0
+#: ``fix-font-family-important-flag-stripped-and-compliant-font-replaced``: the
+#: value captured by ``_FONT_FAMILY_RE`` used to be tokenized whole, so the
+#: flag rode on the last family token — ``"Arial !important"`` was not an
+#: allowed font, an already-compliant ``Arial`` was replaced with the bucket
+#: fallback, and the rebuilt declaration dropped the flag entirely.
+_IMPORTANT_RE = re.compile(r"\s*!\s*important\s*$", re.IGNORECASE)
+
+
+def _split_important(value: str) -> tuple[str, str]:
+    """Split a trailing ``!important`` (with its leading whitespace) off a value.
+
+    Returns ``(family_part, important_part)``; ``important_part`` is ``""``
+    when the value carries no flag. The flag text is preserved verbatim
+    (spacing and case) so splice-back never rewrites what it did not need to.
+    """
+    match = _IMPORTANT_RE.search(value)
+    if match is None:
+        return value, ""
+    return value[: match.start()], value[match.start():]
+
 
 def _classify_token(tok: str) -> str:
     """Bucket one font-family token as ``sans``/``serif``/``mono``.
@@ -194,6 +216,13 @@ def normalize_style(
 
     Idempotent: a second pass on already-normalized HTML produces zero notes,
     because a remapped chain consists solely of allowed tokens.
+
+    v0.9.0 ``fix-font-family-important-flag-stripped-and-compliant-font-replaced``:
+    a trailing ``!important`` is split off before the family list is remapped
+    and re-appended verbatim, so an already-compliant ``font-family: Arial
+    !important`` is left byte-identical (no note) instead of being replaced
+    with the sans fallback chain with the flag deleted. A declaration whose
+    chain is unchanged is returned verbatim in all cases.
     """
     if not style:
         return "", []
@@ -209,11 +238,14 @@ def normalize_style(
             # closing quote and every subsequent declaration survive.
             return m.group(0)
         lead, prefix, val = m.group(1), m.group(2), m.group(3)
-        stripped = val.strip()
+        family, important = _split_important(val)
+        stripped = family.strip()
         new = _nearest_family(stripped, allowed_fonts)
-        if new != stripped:
-            notes.append(f"font-family: {stripped!r} -> {new!r}")
-        return f"{lead}{prefix}{new}"
+        if new == stripped:
+            # already compliant — leave the declaration byte-for-byte alone
+            return m.group(0)
+        notes.append(f"font-family: {stripped!r} -> {new!r}")
+        return f"{lead}{prefix}{new}{important}"
 
     new_style = _FONT_FAMILY_RE.sub(_remap_font_family, style)
     return new_style, notes

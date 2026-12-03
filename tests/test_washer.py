@@ -589,3 +589,61 @@ def test_wash_allowed_attrs_override_without_star_key_does_not_crash():
     assert "style" not in p.attrs  # unlisted tag: deny-all fallback
     assert "hello" in p.get_text()
     assert any("stripped attrs" in v for v in art.violations)
+
+
+# --- v0.9.0 font-stage regressions -------------------------------------------
+
+
+def test_font_family_preserves_important_and_allowed_family():
+    """v0.9.0 ``fix-font-family-important-flag-stripped-and-compliant-font-replaced``.
+
+    ``_nearest_family`` split the declaration value on ``,`` and kept only
+    tokens that were exactly an allowed family, so the trailing ``!important``
+    rode on the last token: ``"Arial !important"`` was unknown, the compliant
+    ``Arial`` was replaced with the sans bucket default and — because the
+    rewrite is rebuilt from ``lead + prefix + new`` — the flag was deleted
+    (silently changing which rule wins). Pre-fix this returned the fallback
+    chain with one note.
+    """
+    new, notes = fonts.normalize_style("font-family: Arial !important")
+    assert new == "font-family: Arial !important"
+    assert notes == []
+
+
+def test_font_family_remaps_family_but_keeps_important():
+    """A non-allowed family is still remapped, and the preserved flag stays
+    attached to the rewritten chain with the surrounding declarations
+    untouched."""
+    new, notes = fonts.normalize_style(
+        "color:red; font-family: 'Fira Code' !important; font-size:12px"
+    )
+    assert "Fira Code" not in new
+    assert "monospace" in new
+    assert new.endswith(" !important; font-size:12px")
+    assert "color:red" in new
+    assert len(notes) == 1
+
+
+def test_wash_preserves_important_on_font_family():
+    """End-to-end through the pipeline: a compliant flagged font is untouched,
+    and the result is idempotent."""
+    art = wash('<p style="font-family: Arial !important; color: red">x</p>')
+    assert "font-family: Arial !important" in art.html
+    assert art.notes == []
+    second = wash(art.html)
+    assert second.html == art.html
+    assert second.violations == []
+
+
+def test_wash_strips_disallowed_style_props():
+    """v0.9.0 ``fix-style-property-whitelist-never-enforced`` end-to-end: a
+    layout-breaking declaration is stripped and reported by the pipeline, and
+    the washed output is clean on a second pass."""
+    art = wash('<p style="position:fixed;top:0;color:red">x</p>')
+    assert "position" not in art.html
+    assert "top" not in art.html
+    assert "color:red" in art.html
+    assert any("stripped style props" in v for v in art.violations)
+    second = wash(art.html)
+    assert second.violations == []
+    assert second.html == art.html
