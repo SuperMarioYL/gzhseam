@@ -62,8 +62,8 @@
         "en": "Retain diagnostics"
       },
       "body": {
-        "zh": "删除、展开和字体替换均可查看。",
-        "en": "Inspect removals, unwrapping and font replacements."
+        "zh": "删除、展开、属性与内联样式剥离、字体替换均可查看。",
+        "en": "Inspect removals, unwrapping, attribute and inline-style strips, and font replacements."
       }
     },
     {
@@ -117,15 +117,15 @@
           "en": "How it works"
         },
         "body": {
-          "zh": "washer.py 依次调用 whitelist.filter_html 与 fonts.normalize_fonts。前者删除指定标签、展开非白名单容器并剥离属性，后者整理 inline font-family。GzhCtx 的 per-call 覆盖在 v0.5.0 已透传。CDN 阶段仍为 stub。",
-          "en": "washer.py calls whitelist.filter_html and then fonts.normalize_fonts. The first drops selected tags, unwraps unsupported containers and strips attributes; the second normalizes inline font-family. v0.5.0 forwards per-call GzhCtx overrides. The CDN stage remains a stub."
+          "zh": "washer.py 依次调用 whitelist.filter_html 与 fonts.normalize_fonts。前者删除指定标签、展开非白名单容器、剥离属性，并按仓库子集过滤 inline style 属性、移除脚本协议链接；后者整理 inline font-family 并保留 !important。GzhCtx 的 per-call 覆盖在 v0.5.0 已透传，v0.9.0 起可重新允许 DROP_TAGS 成员。CDN 阶段仍为 stub。",
+          "en": "washer.py calls whitelist.filter_html and then fonts.normalize_fonts. The first drops selected tags, unwraps unsupported containers, strips attributes, filters inline style properties against the repository subset and removes script-scheme links; the second normalizes inline font-family and preserves !important. v0.5.0 forwards per-call GzhCtx overrides, and since v0.9.0 an override can re-admit a DROP_TAGS member. The CDN stage remains a stub."
         },
         "image": {
           "light": "/assets/presentation/architecture-light.svg",
           "dark": "/assets/presentation/architecture-dark.svg",
           "alt": {
-            "zh": "washer.py 依次调用 whitelist.filter_html 与 fonts.normalize_fonts。前者删除指定标签、展开非白名单容器并剥离属性，后者整理 inline font-family。GzhCtx 的 per-call 覆盖在 v0.5.0 已透传。CDN 阶段仍为 stub。",
-            "en": "washer.py calls whitelist.filter_html and then fonts.normalize_fonts. The first drops selected tags, unwraps unsupported containers and strips attributes; the second normalizes inline font-family. v0.5.0 forwards per-call GzhCtx overrides. The CDN stage remains a stub."
+            "zh": "washer.py 依次调用 whitelist.filter_html 与 fonts.normalize_fonts。前者删除指定标签、展开非白名单容器、剥离属性，并按仓库子集过滤 inline style 属性、移除脚本协议链接；后者整理 inline font-family 并保留 !important。GzhCtx 的 per-call 覆盖在 v0.5.0 已透传，v0.9.0 起可重新允许 DROP_TAGS 成员。CDN 阶段仍为 stub。",
+            "en": "washer.py calls whitelist.filter_html and then fonts.normalize_fonts. The first drops selected tags, unwraps unsupported containers, strips attributes, filters inline style properties against the repository subset and removes script-scheme links; the second normalizes inline font-family and preserves !important. v0.5.0 forwards per-call GzhCtx overrides, and since v0.9.0 an override can re-admit a DROP_TAGS member. The CDN stage remains a stub."
           },
           "mobile": {
             "light": "/assets/presentation/architecture-mobile-light.svg",
@@ -173,8 +173,18 @@
           "en": "Safer per-call overrides"
         },
         "body": {
-          "zh": "v0.7.0 起，不带 \"*\" 键的 allowed_attrs 覆盖不再崩溃：未列出的标签按白名单语义剥离全部属性并在诊断中报告；字体规整也不会再匹配引号内的伪声明。",
-          "en": "Since v0.7.0, an allowed_attrs override without a \"*\" key no longer crashes: tags the mapping does not name have all attributes stripped (reported in diagnostics), and font normalization never matches pseudo-declarations inside quoted CSS values."
+          "zh": "v0.7.0 起，不带 \"*\" 键的 allowed_attrs 覆盖不再崩溃：未列出的标签按白名单语义剥离全部属性并在诊断中报告；字体规整也不会再匹配引号内的伪声明。v0.9.0 起，allowed_tags 覆盖可以重新允许 DROP_TAGS 中的标签，默认策略不变。",
+          "en": "Since v0.7.0, an allowed_attrs override without a \"*\" key no longer crashes: tags the mapping does not name have all attributes stripped (reported in diagnostics), and font normalization never matches pseudo-declarations inside quoted CSS values. Since v0.9.0, an allowed_tags override can re-admit a DROP_TAGS member while the default policy is unchanged."
+        }
+      },
+      {
+        "title": {
+          "zh": "内联样式收敛",
+          "en": "Inline style tightening"
+        },
+        "body": {
+          "zh": "v0.9.0 起，inline style 按仓库属性子集过滤：position、top 等越界声明会被剥离并在诊断中报告；font-family 重写保留 !important；href/src 中的 javascript: 与 vbscript: 会被移除。",
+          "en": "Since v0.9.0, inline style is filtered against the repository property subset: out-of-subset declarations such as position and top are stripped and reported; font-family rewrites keep !important; javascript: and vbscript: href/src values are removed."
         }
       }
     ]
